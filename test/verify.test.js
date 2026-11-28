@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { encodeAbiParameters, encodeEventTopics, parseAbi } from 'viem';
 import { marketBrief } from '../src/index.js';
 import { createPaymentJournal } from '../src/journal.js';
-import { verifyMarketBriefPayment } from '../src/verify.js';
+import { assertFunded, verifyMarketBriefPayment, verifyRecordedPayment } from '../src/verify.js';
 
 const payer = '0x' + 'f'.repeat(40);
 const nonce = '0x' + 'b'.repeat(64);
@@ -45,6 +45,63 @@ test('a Base receipt must match both the USDC transfer and the saved authorizati
   assert.equal(result.transaction, transaction);
   await assert.rejects(verifyMarketBriefPayment(proof, chain(true)), /exactly one transfer/);
   await assert.rejects(verifyMarketBriefPayment({ ...proof, nonce: transaction }, chain()), /expected payment nonce/);
+});
+
+test('wallet balance and recovery start at the same Base block', async () => {
+  const client = {
+    async getChainId() { return 8453; },
+    async getBlockNumber() { return 840n; },
+    async readContract({ address, functionName, blockNumber }) {
+      assert.equal(address, marketBrief.asset);
+      assert.equal(functionName, 'balanceOf');
+      assert.equal(blockNumber, 840n);
+      return 10_000n;
+    },
+  };
+  assert.equal(await assertFunded(payer, client), 840n);
+  await assert.rejects(assertFunded(payer, { ...client, readContract: async () => 9_999n }), /less than 0.01/);
+});
+
+test('recovers the transaction from the saved nonce when the HTTP receipt is missing', async () => {
+  const journal = {
+    async getAttempt() { return { payer, nonce, fromBlock: '600' }; },
+    async getReceipt() { return null; },
+  };
+  const pages = [];
+  const client = {
+    ...chain(),
+    async getBlockNumber() { return 1_160n; },
+    async getLogs(options) {
+      assert.equal(options.address, marketBrief.asset);
+      assert.equal(options.event.name, 'AuthorizationUsed');
+      assert.deepEqual(options.args, { authorizer: payer, nonce });
+      pages.push([options.fromBlock, options.toBlock]);
+      if (options.fromBlock === 600n) return [{ removed: true, transactionHash: transaction }];
+      return [{ transactionHash: transaction }];
+    },
+  };
+  assert.equal((await verifyRecordedPayment(journal, undefined, client)).transaction, transaction);
+  assert.deepEqual(pages, [[600n, 1_099n], [1_100n, 1_160n]]);
+});
+
+test('recovery stays bounded and leaves the recorded attempt in place without a transfer', async () => {
+  const attempt = { payer, nonce, fromBlock: '600' };
+  const journal = {
+    async getAttempt() { return attempt; },
+    async getReceipt() { return null; },
+  };
+  const pages = [];
+  const client = {
+    ...chain(),
+    async getBlockNumber() { return 9_500n; },
+    async getLogs(options) {
+      pages.push(options.toBlock);
+      return [];
+    },
+  };
+  await assert.rejects(verifyRecordedPayment(journal, undefined, client), /No matching payment found/);
+  assert.deepEqual(pages, [1_099n, 1_599n, 2_099n, 2_599n, 3_099n]);
+  assert.deepEqual(await journal.getAttempt(), attempt);
 });
 
 test('the payment journal blocks a second process from reserving the checkout', async (t) => {

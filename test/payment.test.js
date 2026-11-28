@@ -72,7 +72,7 @@ test('a different resource URL, corrupted header or duplicate option fails close
   }), /malformed/);
 });
 
-test('a signed request goes to the pinned URL once through the AI SDK tool', async () => {
+test('a signed request goes to the pinned URL once through the SDK tool', async () => {
   const signer = privateKeyToAccount(generatePrivateKey());
   const saved = [];
   let signed = 0;
@@ -113,7 +113,7 @@ test('a signed request goes to the pinned URL once through the AI SDK tool', asy
     runMarketWindow({ readBrief: reader }),
     reader(),
   ]);
-  assert.equal(report.timeline.next6Hours.length, 1);
+  assert.equal(report.timeline.next6Hours.length, 2);
   assert.equal(data.proof.transaction, hash);
   assert.equal(signed, 1);
   assert.equal(calls, 2);

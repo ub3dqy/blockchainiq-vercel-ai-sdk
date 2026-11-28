@@ -6,7 +6,7 @@ export { createPaidMarketBrief, getMarketBriefQuote, marketBrief } from './payme
 export function createMarketWindowTool({ readBrief, now = Date.now }) {
   if (typeof readBrief !== 'function') throw new TypeError('readBrief is required.');
   return tool({
-    description: 'Build a 48-hour crypto calendar and spot watchlist from one Blockchain IQ Market Brief. Read freshness before describing a result as current.',
+    description: 'Plan 48 hours of event coverage from one Blockchain IQ Market Brief. Overlapping events share a coverage window. Check freshness and separately list events without confirmed times.',
     inputSchema: watchlistInput,
     async execute(input, { abortSignal } = {}) {
       const query = watchlistInput.parse(input);

@@ -1,4 +1,4 @@
-import { createPublicClient, decodeEventLog, erc20Abi, getAddress, http, parseAbi } from 'viem';
+import { createPublicClient, decodeEventLog, erc20Abi, fallback, getAddress, http, parseAbi } from 'viem';
 import { base } from 'viem/chains';
 import { z } from 'zod';
 import { marketBrief } from './payment.js';
@@ -9,11 +9,16 @@ const usdcEvents = parseAbi([
   'event AuthorizationUsed(address indexed authorizer, bytes32 indexed nonce)',
   'event Transfer(address indexed from, address indexed to, uint256 value)',
 ]);
+const pageSize = 500n;
+const maxLookupBlocks = 2_500n;
 
 function baseClient() {
   return createPublicClient({
     chain: base,
-    transport: http('https://mainnet.base.org', { retryCount: 0, timeout: 10_000 }),
+    transport: fallback([
+      http('https://base-rpc.publicnode.com', { timeout: 8_000 }),
+      http('https://mainnet.base.org', { timeout: 8_000 }),
+    ], { retryCount: 0 }),
   });
 }
 
@@ -25,15 +30,52 @@ async function assertBase(client) {
 
 export async function assertFunded(address, client = baseClient()) {
   await assertBase(client);
+  const fromBlock = await client.getBlockNumber();
   const balance = await client.readContract({
     address: marketBrief.asset,
     abi: erc20Abi,
     functionName: 'balanceOf',
     args: [evmAddress.parse(address)],
+    blockNumber: fromBlock,
   });
   if (balance < BigInt(marketBrief.amount)) {
     throw new Error('This wallet has less than 0.01 USDC on Base.');
   }
+  return fromBlock;
+}
+
+async function findTransaction(attempt, client) {
+  if (attempt.fromBlock === undefined) {
+    throw new Error('Provide the transaction hash with npm run verify -- <hash>.');
+  }
+  await assertBase(client);
+  const latest = await client.getBlockNumber();
+  const start = BigInt(attempt.fromBlock);
+  const last = start + maxLookupBlocks - 1n;
+  const end = latest < last ? latest : last;
+
+  for (let fromBlock = start; fromBlock <= end; fromBlock += pageSize) {
+    const pageEnd = fromBlock + pageSize - 1n;
+    const logs = await client.getLogs({
+      address: marketBrief.asset,
+      event: usdcEvents[0],
+      args: { authorizer: attempt.payer, nonce: attempt.nonce },
+      fromBlock,
+      toBlock: pageEnd < end ? pageEnd : end,
+      strict: true,
+    });
+    const match = logs.find((log) => !log.removed && log.transactionHash);
+    if (match) return match.transactionHash;
+  }
+
+  throw new Error('No matching payment found on Base yet. Keep the attempt record and run verification again later.');
+}
+
+export async function verifyRecordedPayment(journal, transaction, client = baseClient()) {
+  const attempt = await journal.getAttempt();
+  if (!attempt) throw new Error('There is no recorded payment attempt in this checkout.');
+  const hash = transaction ?? (await journal.getReceipt())?.transaction ?? await findTransaction(attempt, client);
+  return verifyMarketBriefPayment({ ...attempt, transaction: hash }, client);
 }
 
 export async function verifyMarketBriefPayment({ transaction, payer, nonce }, client = baseClient()) {

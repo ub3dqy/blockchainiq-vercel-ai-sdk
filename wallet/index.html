@@ -3,21 +3,59 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Market Window · Wallet</title>
+    <title>Market Window</title>
     <link rel="stylesheet" href="/wallet.css">
     <script src="/wallet.js" defer></script>
   </head>
   <body>
     <main>
-      <h1>Verify the Market Brief</h1>
-      <dl>
-        <dt>Provider</dt><dd>Blockchain IQ</dd>
-        <dt>Price</dt><dd>{{price}} on Base</dd>
-        <dt>Recipient</dt><dd>{{recipient}}</dd>
-      </dl>
-      <button id="connect" type="button">Connect wallet</button>
-      <button id="pay" type="button" hidden>Sign and pay {{price}}</button>
-      <p id="status" role="status"></p>
+      <header class="page-header">
+        <h1>Market Window</h1>
+        <p>Plan the next 48 hours of market coverage from one Blockchain IQ brief.</p>
+      </header>
+      <section class="checkout" aria-label="Get a market brief">
+        <dl class="payment-details">
+          <div><dt>Price</dt><dd>{{price}} on Base</dd></div>
+          <div><dt>Recipient</dt><dd>{{recipient}}</dd></div>
+        </dl>
+        <label id="wallet-label" hidden>Wallet <select id="wallet-choice"></select></label>
+        <div class="actions">
+          <button id="connect" type="button" disabled>Connect wallet</button>
+          <button id="pay" type="button" hidden>Sign and pay {{price}}</button>
+          <button id="example" class="secondary" type="button">View example</button>
+        </div>
+        <p id="status" role="status"></p>
+        <p id="receipt" hidden><a id="transaction" target="_blank" rel="noopener noreferrer">View transaction on BaseScan</a></p>
+      </section>
+
+      <section id="report" aria-labelledby="report-title" hidden>
+        <h2 id="report-title"></h2>
+        <p id="snapshot" class="muted"></p>
+        <div class="report-grid">
+          <section class="panel" aria-labelledby="coverage-title">
+            <h3 id="coverage-title">Coverage windows</h3>
+            <p id="coverage-note" class="muted"></p>
+            <ol id="coverage" class="coverage"></ol>
+            <div id="unconfirmed-section" hidden>
+              <h4>Time to confirm</h4>
+              <ul id="unconfirmed" class="plain-list"></ul>
+            </div>
+          </section>
+          <section class="panel" aria-labelledby="prices-title">
+            <h3 id="prices-title">Spot watchlist</h3>
+            <div class="table-wrap" tabindex="0" role="region" aria-label="Watchlist prices and changes">
+              <table>
+                <thead><tr><th scope="col">Asset</th><th scope="col">USD</th><th scope="col">24h</th><th scope="col">7d</th><th scope="col">30d</th></tr></thead>
+                <tbody id="watchlist"></tbody>
+              </table>
+            </div>
+            <div id="flags-section" hidden>
+              <h4>Notes from the brief</h4>
+              <ul id="flags" class="plain-list"></ul>
+            </div>
+          </section>
+        </div>
+      </section>
     </main>
   </body>
 </html>

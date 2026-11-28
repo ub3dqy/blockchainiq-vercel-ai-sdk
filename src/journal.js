@@ -6,6 +6,7 @@ const reservedPayment = z.object({
   payer: evmAddress,
   nonce: transactionHash,
   validBefore: z.string().regex(/^\d{1,12}$/),
+  fromBlock: z.string().regex(/^\d{1,20}$/).optional(),
 });
 const storedReceipt = z.object({
   transaction: transactionHash,

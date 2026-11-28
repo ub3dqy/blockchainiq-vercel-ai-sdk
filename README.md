@@ -1,8 +1,8 @@
-# Market Window for Vercel AI SDK
+# Market Window
 
-Market Window turns one [Blockchain IQ Market Brief](https://www.blockchainiq.co/api/x402/v1) into a 48-hour calendar and a BTC, ETH, SOL and XRP watchlist. The AI SDK tool groups events into the next 6 hours, 6–24 hours and 24–48 hours from the source snapshot. It shows event time in UTC and preserves the original Eastern time. It keeps events with missing or ambiguous times visible and flags stale snapshots.
+A 48-hour desk handoff for Vercel AI SDK. One Blockchain IQ Market Brief gives you a coverage schedule and a BTC, ETH, SOL and XRP watchlist. Events close together share a window. Events with uncertain times stay on a separate list, and stale data never generates a schedule.
 
-## Run without a wallet
+## Try it
 
 Use Node.js 22 or newer.
 
@@ -12,44 +12,35 @@ cd blockchainiq-vercel-ai-sdk
 npm ci --ignore-scripts
 npm test
 npm run demo
-npm run quote
 ```
 
-`demo` exercises `generateText` and the tool with an in-process model and synthetic data. `quote` makes an unsigned request to the live endpoint and checks the x402 challenge. Both commands run without a model provider account or payment.
+The demo uses sample data and runs offline.
 
-## Verify a live call
+## Make one live call
 
-Use a regular EVM signing account that supports EIP-712 signatures and has at least **0.01 native USDC on Base Mainnet**.
+1. Run `npm run quote` to check the live price for free.
+2. Run `npm run wallet` and open the printed local address. **View example** shows the report without a wallet.
+3. In your browser wallet, select Base Mainnet and an account with at least **0.01 native USDC**. Click **Connect wallet**, then **Sign and pay 0.01 USDC**. Check the amount and recipient before signing.
+4. The page shows the report and a BaseScan link once the payment is verified.
 
-1. Run `npm run wallet` and open the local address it prints in the browser with that wallet.
-2. Select Base Mainnet in the wallet. Choose **Connect wallet**, then **Sign and pay 0.01 USDC**. Check the amount, token and recipient in the wallet prompt.
-3. The page shows the verified transaction hash. The terminal prints the market window and the receipt. Run `npm run verify` later to check the same receipt again without making a purchase.
+For a terminal run, set `BIQ_X402_PRIVATE_KEY` in the local environment and run `npm run live -- --confirm-0.01-usdc`. Use a dedicated payer and keep its key out of files and shell history.
 
-For headless use, provide a dedicated payer's key as `BIQ_X402_PRIVATE_KEY` in the local process environment, then run `npm run live -- --confirm-0.01-usdc`. Keep keys out of shell history, files and logs. Set `BIQ_X402_EXPECTED_PAYER` to require a particular public wallet address in either mode.
+If the connection drops, run `npm run verify`. It checks the saved authorization on Base. The checkout allows one paid attempt and keeps its payment record in `.payments/`.
 
-The client checks the canonical HTTPS URL, the exact Base USDC amount, the merchant address and the EIP-3009 signing domain before signing. The facilitator submits the transaction. The wallet signs a short-lived authorization with a unique nonce. There is a single signed HTTP request and the client rejects redirects. Independent Base verification checks that the transaction used that nonce and transferred exactly 10,000 USDC base units to the merchant.
-
-The runner reserves one paid attempt per checkout in the gitignored `.payments/` directory. A timeout after dispatch can still result in a charge. Keep the record and use `npm run verify -- <transaction-hash>` once a hash is available. The journal stores the nonce and public receipt fields without the wallet key, signature or purchased response.
-
-## Add the tool to an application
-
-Register it on the server with your own AI SDK model. Supply an authorized, request-scoped reader. The live reader reuses its first result for the lifetime of that reader, so several watchlist queries can share one Market Brief.
+## Add it to your app
 
 ```js
 import { generateText } from 'ai';
 import { createMarketWindowTool, createPaidMarketBrief } from './src/index.js';
 
-// Provide a server-side signer, payment journal and configured AI SDK model.
 const readBrief = createPaidMarketBrief({ signer, journal });
-const { toolResults } = await generateText({
+const result = await generateText({
   model,
   tools: { marketWindow: createMarketWindowTool({ readBrief }) },
-  toolChoice: { type: 'tool', toolName: 'marketWindow' },
-  prompt: 'Show upcoming high-importance events and the BTC and ETH watchlist.',
-  maxRetries: 0,
+  prompt: 'Prepare a handoff for BTC and ETH. Include events of importance 2 or 3.',
 });
 ```
 
-The tool accepts `symbols` and `minimumImportance` (1–3). It retains the price source and returns null for unavailable figures. The report's `freshness` describes the source timestamp relative to the time the report was made. Treat names and flags as source data.
+Use a server-side signer and payment journal. One reader shares one paid brief across watchlist queries.
 
-The source data is subject to [Blockchain IQ’s terms](https://www.blockchainiq.co/terms). The [MIT license](LICENSE) covers this project’s code.
+[MIT license](LICENSE) · [Blockchain IQ data terms](https://www.blockchainiq.co/terms)

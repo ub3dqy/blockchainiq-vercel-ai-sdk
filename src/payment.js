@@ -90,7 +90,7 @@ export async function getMarketBriefQuote({ fetchImpl = fetch, signal } = {}) {
   return { x402Version: 2, resource: parsed.resource, accepts: [matches[0].data] };
 }
 
-export function createPaidMarketBrief({ signer, journal, fetchImpl = fetch }) {
+export function createPaidMarketBrief({ signer, journal, fromBlock, fetchImpl = fetch }) {
   if (!journal?.reserve || !journal?.saveReceipt) {
     throw new Error('Paid mode requires a journal that reserves one attempt and stores its receipt.');
   }
@@ -119,7 +119,7 @@ export function createPaidMarketBrief({ signer, journal, fetchImpl = fetch }) {
     }
 
     const headers = { 'Payment-Signature': encodePaymentSignatureHeader(payload) };
-    await journal.reserve({ payer, nonce, validBefore });
+    await journal.reserve({ payer, nonce, validBefore, fromBlock: fromBlock?.toString() });
     // The reservation survives an unknown outcome. Never repeat the paid GET.
     const response = await requestBrief(fetchImpl, signal, headers);
     try {

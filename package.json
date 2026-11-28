@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "A Vercel AI SDK tool for the next 48 hours of crypto market events, backed by Blockchain IQ's x402 Market Brief.",
+  "description": "A 48-hour desk handoff built from one Blockchain IQ Market Brief.",
   "license": "MIT",
   "engines": {
     "node": ">=22"
@@ -13,7 +13,7 @@
     "test": "node --test",
     "demo": "node ./cli.js demo",
     "quote": "node ./cli.js quote",
-    "wallet": "node ./wallet/server.js",
+    "wallet": "node ./cli.js wallet",
     "live": "node ./cli.js live",
     "verify": "node ./cli.js verify"
   },

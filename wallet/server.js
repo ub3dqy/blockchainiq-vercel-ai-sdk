@@ -3,13 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { z } from 'zod';
 import { createPaidMarketBrief, marketBrief } from '../src/index.js';
-import { createPaymentJournal } from '../src/journal.js';
-import { assertFunded, evmAddress, verifyMarketBriefPayment } from '../src/verify.js';
-import { runMarketWindow } from '../examples/run-tool.js';
+import { assertFunded, evmAddress, transactionHash, verifyRecordedPayment } from '../src/verify.js';
+import { runExample, runMarketWindow } from '../examples/run-tool.js';
 
 const root = new URL('./', import.meta.url);
-const journal = createPaymentJournal(new URL('../.payments/', root));
-const signatureInput = z.object({ signature: z.string().regex(/^0x[0-9a-f]{130}$/i) }).strict();
+const offerInput = z.object({ nonce: transactionHash }).strict();
+const signatureInput = offerInput.extend({ signature: z.string().regex(/^0x[0-9a-f]{130}$/i) });
 const payerInput = z.object({ payer: evmAddress }).strict();
 const headers = {
   'Cache-Control': 'no-store',
@@ -38,11 +37,16 @@ async function parseBody(request) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-async function start() {
+export async function startWalletServer({
+  journal,
+  expectedPayer,
+  fetchImpl,
+  fundingBlock = assertFunded,
+  verifyPayment = verifyRecordedPayment,
+  onVerified = () => {},
+}) {
   if (await journal.getAttempt()) throw new Error('This checkout already has a payment attempt. Use npm run verify.');
-  const expected = process.env.BIQ_X402_EXPECTED_PAYER
-    ? evmAddress.parse(process.env.BIQ_X402_EXPECTED_PAYER)
-    : null;
+  const expected = expectedPayer == null ? null : evmAddress.parse(expectedPayer);
   const routes = new Map([
     ['/', ['index.html', 'text/html; charset=utf-8']],
     ['/wallet.js', ['wallet.js', 'text/javascript; charset=utf-8']],
@@ -50,45 +54,51 @@ async function start() {
   ]);
   let origin;
   let flow;
-  let submitted = false;
   const lifetime = AbortSignal.timeout(8 * 60_000);
 
   async function prepare(request) {
-    const { payer } = payerInput.parse(await parseBody(request));
+    const input = payerInput.safeParse(await parseBody(request));
+    if (!input.success) throw new Error('Enter a valid Base wallet address.');
+    const { payer } = input.data;
     if (expected && payer !== expected) throw new Error('The selected account differs from the configured payer.');
     if (flow) throw new Error('This wallet session has already prepared a request.');
 
     const offer = Promise.withResolvers();
     const approval = Promise.withResolvers();
     approval.promise.catch(() => {});
+    const pending = { approval, submitted: false };
+    flow = pending;
     const signer = {
       address: payer,
       signTypedData(typedData) {
+        pending.nonce = typedData.message.nonce;
         offer.resolve(typedData);
         return approval.promise;
       },
     };
-    flow = { approval };
-    const complete = (async () => {
-      await assertFunded(payer);
+    pending.complete = (async () => {
+      const fromBlock = await fundingBlock(payer);
       const report = await runMarketWindow({
-        readBrief: createPaidMarketBrief({ signer, journal }),
+        readBrief: createPaidMarketBrief({ signer, journal, fromBlock, fetchImpl }),
         signal: lifetime,
       });
-      const receipt = await journal.getReceipt();
-      const { nonce } = await journal.getAttempt();
-      const settlement = await verifyMarketBriefPayment({ ...receipt, nonce });
-      console.log(responseJson({ mode: 'live', settlement, report }));
-      return settlement;
+      const settlement = await verifyPayment(journal);
+      const result = { settlement, report };
+      onVerified(result);
+      return result;
     })();
-    // Capture early failures for the prepare request and later failures for submit.
-    complete.catch(offer.reject);
-    flow.complete = complete;
+    pending.complete.catch((error) => {
+      offer.reject(error);
+      if (flow === pending && !pending.submitted) flow = undefined;
+    });
     return offer.promise;
   }
 
   async function handle(request, response) {
     if (`http://${request.headers.host}` !== origin) return reply(response, 403, { error: 'Invalid host.' });
+    if (request.method === 'GET' && request.url === '/example') {
+      return reply(response, 200, { report: await runExample() });
+    }
     const asset = routes.get(request.url);
     if (request.method === 'GET' && asset) {
       const [file, contentType] = asset;
@@ -105,17 +115,26 @@ async function start() {
       if (request.url === '/prepare') {
         return reply(response, 200, await prepare(request));
       }
+      if (request.url === '/cancel') {
+        const input = offerInput.safeParse(await parseBody(request));
+        if (!input.success) throw new Error('No valid offer to cancel.');
+        if (flow?.nonce === input.data.nonce && !flow.submitted) {
+          flow.approval.reject(new Error('Wallet signature cancelled.'));
+          flow = undefined;
+        }
+        return reply(response, 200, {});
+      }
       if (request.url === '/submit') {
-        const { signature } = signatureInput.parse(await parseBody(request));
-        if (!flow || submitted) throw new Error('There is no pending signature to submit.');
-        submitted = true;
-        flow.approval.resolve(signature);
-        const settlement = await flow.complete;
-        return reply(response, 200, { settlement });
+        const input = signatureInput.safeParse(await parseBody(request));
+        if (!input.success) throw new Error('The wallet returned an invalid signature.');
+        if (flow?.nonce !== input.data.nonce || flow.submitted) throw new Error('There is no matching offer to sign.');
+        flow.submitted = true;
+        flow.approval.resolve(input.data.signature);
+        return reply(response, 200, await flow.complete);
       }
       return reply(response, 404, { error: 'Route not found.' });
     } catch (error) {
-      return reply(response, 400, { error: error instanceof z.ZodError ? 'Invalid wallet input.' : error.message });
+      return reply(response, 400, { error: error.message });
     }
   }
 
@@ -129,14 +148,11 @@ async function start() {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   origin = `http://127.0.0.1:${server.address().port}`;
-  lifetime.addEventListener('abort', () => {
-    flow?.approval.reject(new Error('The local wallet session expired.'));
-    server.close();
-  }, { once: true });
-  console.log(`Open ${origin}/ in the browser that has your Base wallet. This page is local and closes after eight minutes.`);
+  function close() {
+    flow?.approval.reject(new Error('The local wallet session ended.'));
+    if (!server.listening) return Promise.resolve();
+    return new Promise((resolve) => server.close(resolve));
+  }
+  lifetime.addEventListener('abort', () => { void close(); }, { once: true });
+  return { url: `${origin}/`, close };
 }
-
-start().catch((error) => {
-  console.error(error instanceof z.ZodError ? 'Invalid expected payer address.' : error.message);
-  process.exitCode = 1;
-});
