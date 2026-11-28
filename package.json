@@ -1,0 +1,27 @@
+{
+  "name": "blockchainiq-vercel-ai-sdk",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A Vercel AI SDK tool for the next 48 hours of crypto market events, backed by Blockchain IQ's x402 Market Brief.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": "./src/index.js",
+  "scripts": {
+    "test": "node --test",
+    "demo": "node ./cli.js demo",
+    "quote": "node ./cli.js quote",
+    "wallet": "node ./wallet/server.js",
+    "live": "node ./cli.js live",
+    "verify": "node ./cli.js verify"
+  },
+  "dependencies": {
+    "@x402/core": "2.32.0",
+    "@x402/evm": "2.32.0",
+    "ai": "7.0.184",
+    "viem": "2.58.8",
+    "zod": "4.6.7"
+  }
+}

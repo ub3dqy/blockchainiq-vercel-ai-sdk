@@ -1,0 +1,17 @@
+:root {
+  color-scheme: light dark;
+  font: 16px/1.55 system-ui, sans-serif;
+}
+
+main {
+  max-width: 38rem;
+  margin: 12vh auto 2rem;
+  padding: 0 1.25rem;
+}
+
+h1 { line-height: 1.15; }
+dl { margin: 1.6rem 0; }
+dt { font-weight: 650; }
+dd { margin: 0 0 0.65rem; overflow-wrap: anywhere; }
+button { padding: 0.55rem 0.8rem; font: inherit; }
+#status { overflow-wrap: anywhere; }
