@@ -20,6 +20,8 @@ The demo runs offline with sample data. On 28 November, the 14:30 macro release 
 
 To open the example in a browser, run `npm run wallet` and click **View example**. **Download calendar** saves the scheduled windows as a `.ics` file for your calendar. Each window becomes one entry with its event times in the description.
 
+I may earn a commission if you subscribe through this referral link. [Blockchain IQ membership plans](https://www.blockchainiq.co/pricing?ref=ub3dqy)
+
 ## Make one live call
 
 1. Run `npm run quote` to check the live price for free.
