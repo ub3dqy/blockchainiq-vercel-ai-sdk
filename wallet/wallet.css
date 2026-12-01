@@ -38,6 +38,8 @@ a { color: var(--accent); }
 :focus-visible { outline: 3px solid #497ca0; outline-offset: 3px; }
 #status, #receipt { font-size: 0.9rem; overflow-wrap: anywhere; }
 .report-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem; margin-top: 1rem; }
+.coverage-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.35rem 1rem; }
+#calendar { font-size: 0.9rem; }
 .coverage { list-style: none; padding: 0; margin: 0.8rem 0 0; }
 .coverage > li { border-top: 1px solid var(--line); padding: 0.7rem 0; }
 .window-time { display: block; color: var(--accent); font-weight: 700; }

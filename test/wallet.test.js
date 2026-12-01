@@ -11,6 +11,7 @@ import { marketBrief } from '../src/index.js';
 import { startWalletServer } from '../wallet/server.js';
 
 test('the wallet page previews for free and submits at most one signed request', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse(simulatedBrief.data.asOf) + 4_000);
   const signer = privateKeyToAccount(generatePrivateKey());
   const transaction = '0x' + 'a'.repeat(64);
   const calls = [];
@@ -83,9 +84,12 @@ test('the wallet page previews for free and submits at most one signed request',
 
   const home = await fetch(session.url);
   assert.match(home.headers.get('content-security-policy'), /frame-ancestors 'none'/);
-  assert.match(await home.text(), /View example/);
+  const html = await home.text();
+  assert.match(html, /View example/);
+  assert.match(html, /download="market-window\.ics" hidden>Download calendar/);
   const example = await (await fetch(new URL('/example', origin))).json();
   assert.equal(example.report.coverage.windows[0].events.length, 2);
+  assert.match(example.calendar, /DTSTART:20261128T140000Z\r\nDTEND:20261128T150500Z/);
   assert.deepEqual(calls, []);
   assert.equal((await post('/prepare', { payer: signer.address }, 'https://example.invalid')).status, 403);
   assert.equal((await post('/prepare', { payer: '0x' + '5'.repeat(40) })).status, 400);
@@ -111,8 +115,9 @@ test('the wallet page previews for free and submits at most one signed request',
   const submission = { nonce: typedData.message.nonce, signature };
   const responses = await Promise.all([post('/submit', submission), post('/submit', submission)]);
   assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 400]);
-  const { settlement, report } = await responses.find(({ ok }) => ok).json();
+  const { settlement, report, calendar } = await responses.find(({ ok }) => ok).json();
   assert.equal(settlement.transaction, transaction);
   assert.equal(report.watchlist[0].priceUsd, simulatedBrief.data.coins[0].price);
+  assert.equal(calendar, example.calendar);
   assert.deepEqual(calls, ['quote', 'quote', 'paid']);
 });

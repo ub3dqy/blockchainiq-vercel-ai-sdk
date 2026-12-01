@@ -14,14 +14,18 @@ npm test
 npm run demo
 ```
 
-The demo uses sample data and runs offline.
+The demo runs offline with sample data. On 28 November, the 14:30 macro release and 14:50 policy remarks share one coverage window from 14:00 to 15:05 UTC.
+
+![Example report showing two events in the first coverage window](docs/example-handoff.png)
+
+To open the example in a browser, run `npm run wallet` and click **View example**. **Download calendar** saves the scheduled windows as a `.ics` file for your calendar. Each window becomes one entry with its event times in the description.
 
 ## Make one live call
 
 1. Run `npm run quote` to check the live price for free.
-2. Run `npm run wallet` and open the printed local address. **View example** shows the report without a wallet.
+2. Run `npm run wallet` and open the printed local address.
 3. In your browser wallet, select Base Mainnet and an account with at least **0.01 native USDC**. Click **Connect wallet**, then **Sign and pay 0.01 USDC**. Check the amount and recipient before signing.
-4. The page shows the report and a BaseScan link once the payment is verified.
+4. The page shows the report and a BaseScan link once the payment is verified. Download the calendar from that report whenever you need it.
 
 For a terminal run, set `BIQ_X402_PRIVATE_KEY` in the local environment and run `npm run live -- --confirm-0.01-usdc`. Use a dedicated payer and keep its key out of files and shell history.
 

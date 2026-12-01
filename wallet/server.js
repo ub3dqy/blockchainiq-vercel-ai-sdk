@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { createPaidMarketBrief, marketBrief } from '../src/index.js';
 import { assertFunded, evmAddress, transactionHash, verifyRecordedPayment } from '../src/verify.js';
 import { runExample, runMarketWindow } from '../examples/run-tool.js';
+import { createCoverageCalendar } from './calendar.js';
 
 const root = new URL('./', import.meta.url);
 const offerInput = z.object({ nonce: transactionHash }).strict();
@@ -97,7 +98,8 @@ export async function startWalletServer({
   async function handle(request, response) {
     if (`http://${request.headers.host}` !== origin) return reply(response, 403, { error: 'Invalid host.' });
     if (request.method === 'GET' && request.url === '/example') {
-      return reply(response, 200, { report: await runExample() });
+      const report = await runExample();
+      return reply(response, 200, { report, calendar: createCoverageCalendar(report) });
     }
     const asset = routes.get(request.url);
     if (request.method === 'GET' && asset) {
@@ -130,7 +132,8 @@ export async function startWalletServer({
         if (flow?.nonce !== input.data.nonce || flow.submitted) throw new Error('There is no matching offer to sign.');
         flow.submitted = true;
         flow.approval.resolve(input.data.signature);
-        return reply(response, 200, await flow.complete);
+        const result = await flow.complete;
+        return reply(response, 200, { ...result, calendar: createCoverageCalendar(result.report) });
       }
       return reply(response, 404, { error: 'Route not found.' });
     } catch (error) {

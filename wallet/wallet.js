@@ -2,6 +2,7 @@ const connect = document.querySelector('#connect');
 const pay = document.querySelector('#pay');
 const example = document.querySelector('#example');
 const status = document.querySelector('#status');
+const calendarLink = document.querySelector('#calendar');
 const walletLabel = document.querySelector('#wallet-label');
 const walletChoice = document.querySelector('#wallet-choice');
 const wallets = [];
@@ -63,7 +64,7 @@ if (wallets.length === 0) {
   say('Open this page in the browser with your Base wallet to buy a brief. You can view the example here.');
 }
 
-function showReport(report, isExample) {
+function showReport({ report, calendar }, isExample) {
   const stamp = (iso) => utc.format(new Date(iso));
   document.querySelector('#report-title').textContent = isExample ? 'Example handoff' : 'Market handoff';
   document.querySelector('#snapshot').textContent = `Snapshot ${stamp(report.asOf)} UTC · through ${stamp(report.windowEndsAt)} UTC`;
@@ -109,6 +110,13 @@ function showReport(report, isExample) {
 
   document.querySelector('#flags-section').hidden = report.sourceFlags.length === 0;
   document.querySelector('#flags').replaceChildren(...report.sourceFlags.map((flag) => make('li', flag)));
+  if (calendarLink.hasAttribute('href')) URL.revokeObjectURL(calendarLink.href);
+  calendarLink.hidden = !calendar;
+  if (calendar) {
+    calendarLink.href = URL.createObjectURL(new Blob([calendar], { type: 'text/calendar;charset=utf-8' }));
+  } else {
+    calendarLink.removeAttribute('href');
+  }
   document.querySelector('#report').hidden = false;
 }
 
@@ -119,8 +127,7 @@ example.addEventListener('click', async () => {
   try {
     const response = await fetch('/example', { redirect: 'error' });
     if (!response.ok) throw new Error('Could not open the example report.');
-    const { report } = await response.json();
-    showReport(report, true);
+    showReport(await response.json(), true);
   } catch (error) {
     say(error.message);
   } finally {
@@ -186,8 +193,9 @@ pay.addEventListener('click', async () => {
     });
     say('Checking the payment on Base…');
     submitted = true;
-    const { settlement, report } = await post('/submit', { nonce, signature });
-    showReport(report, false);
+    const result = await post('/submit', { nonce, signature });
+    const { settlement } = result;
+    showReport(result, false);
     document.querySelector('#transaction').href = settlement.explorer;
     document.querySelector('#receipt').hidden = false;
     say(`Payment verified on Base · ${settlement.amount}`);
