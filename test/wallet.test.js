@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rmdir, unlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 import {
   decodePaymentSignatureHeader,
   encodePaymentRequiredHeader,
@@ -13,6 +10,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { simulatedBrief } from '../examples/simulated-brief.js';
 import { createPaymentJournal } from '../src/journal.js';
 import { marketBrief } from '../src/index.js';
+import { temporaryJournal } from '../test-support/journal.js';
 import { startWalletServer } from '../wallet/server.js';
 
 async function setup(t, { networkFailure = false, verificationFailure = false, fundingBlock } = {}) {
@@ -22,17 +20,12 @@ async function setup(t, { networkFailure = false, verificationFailure = false, f
   const signer = privateKeyToAccount(generatePrivateKey());
   const transaction = '0x' + 'a'.repeat(64);
   const calls = [];
-  const dir = await mkdtemp(join(tmpdir(), 'market-window-'));
-  const directory = pathToFileURL(dir + sep);
+  const { directory, cleanup } = await temporaryJournal(['attempt.json', 'receipt.json', 'report.json']);
   const journal = createPaymentJournal(directory);
   const sessions = [];
   t.after(async () => {
     await Promise.all(sessions.map(({ close }) => close()));
-    for (const file of await readdir(dir)) {
-      assert.ok(['attempt.json', 'receipt.json', 'report.json'].includes(file));
-      await unlink(join(dir, file));
-    }
-    await rmdir(dir);
+    await cleanup();
   });
 
   async function verifyPayment() {

@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rmdir, unlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 import { encodeAbiParameters, encodeEventTopics, parseAbi } from 'viem';
 import { marketBrief } from '../src/index.js';
 import { createPaymentJournal } from '../src/journal.js';
 import { assertFunded, verifyMarketBriefPayment, verifyRecordedPayment } from '../src/verify.js';
+import { temporaryJournal } from '../test-support/journal.js';
 
 const payer = '0x' + 'f'.repeat(40);
 const nonce = '0x' + 'b'.repeat(64);
@@ -105,19 +102,10 @@ test('recovery stays bounded and leaves the recorded attempt in place without a 
 });
 
 test('the payment journal blocks a second process from reserving the checkout', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'biq-x402-'));
-  t.after(async () => {
-    for (const file of ['attempt.json', 'receipt.json']) {
-      await unlink(join(dir, file)).catch((error) => {
-        if (error.code !== 'ENOENT') throw error;
-      });
-    }
-    await rmdir(dir);
-  });
-
-  const journalUrl = pathToFileURL(dir + sep);
-  const left = createPaymentJournal(journalUrl);
-  const right = createPaymentJournal(journalUrl);
+  const { directory, cleanup } = await temporaryJournal(['attempt.json', 'receipt.json']);
+  t.after(cleanup);
+  const left = createPaymentJournal(directory);
+  const right = createPaymentJournal(directory);
   const attempt = { payer, nonce, validBefore: '1795999999' };
   const results = await Promise.allSettled([left.reserve(attempt), right.reserve(attempt)]);
   assert.equal(results.filter(({ status }) => status === 'fulfilled').length, 1);
