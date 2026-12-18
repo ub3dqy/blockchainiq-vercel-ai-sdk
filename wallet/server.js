@@ -2,9 +2,10 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { z } from 'zod';
-import { createPaidMarketBrief, marketBrief } from '../src/index.js';
-import { assertFunded, evmAddress, transactionHash, verifyRecordedPayment } from '../src/verify.js';
-import { runExample, runMarketWindow } from '../examples/run-tool.js';
+import { buyReport } from '../src/checkout.js';
+import { authorizationTooLate, ExpiredAuthorizationError, marketBrief } from '../src/payment.js';
+import { assertFunded, evmAddress, transactionHash } from '../src/verify.js';
+import { runExample } from '../examples/run-tool.js';
 import { createCoverageCalendar } from './calendar.js';
 
 const root = new URL('./', import.meta.url);
@@ -43,11 +44,10 @@ export async function startWalletServer({
   expectedPayer,
   fetchImpl,
   fundingBlock = assertFunded,
-  verifyPayment = verifyRecordedPayment,
+  verifyPayment,
   onVerified = () => {},
 }) {
-  if (await journal.getAttempt()) throw new Error('This checkout already has a payment attempt. Use npm run verify.');
-  const expected = expectedPayer == null ? null : evmAddress.parse(expectedPayer);
+  const expected = evmAddress.nullish().parse(expectedPayer);
   const routes = new Map([
     ['/', ['index.html', 'text/html; charset=utf-8']],
     ['/wallet.js', ['wallet.js', 'text/javascript; charset=utf-8']],
@@ -62,6 +62,14 @@ export async function startWalletServer({
     if (!input.success) throw new Error('Enter a valid Base wallet address.');
     const { payer } = input.data;
     if (expected && payer !== expected) throw new Error('The selected account differs from the configured payer.');
+    if ((await journal.status()).state !== 'empty') {
+      throw new Error('This checkout already has a payment record. Reload to view its status.');
+    }
+    // A tab may have closed while its wallet prompt was still open.
+    if (flow?.validBefore && !flow.submitted && authorizationTooLate(flow.validBefore)) {
+      flow.approval.reject(new ExpiredAuthorizationError());
+      flow = undefined;
+    }
     if (flow) throw new Error('This wallet session has already prepared a request.');
 
     const offer = Promise.withResolvers();
@@ -73,18 +81,14 @@ export async function startWalletServer({
       address: payer,
       signTypedData(typedData) {
         pending.nonce = typedData.message.nonce;
+        pending.validBefore = typedData.message.validBefore;
         offer.resolve(typedData);
         return approval.promise;
       },
     };
     pending.complete = (async () => {
       const fromBlock = await fundingBlock(payer);
-      const report = await runMarketWindow({
-        readBrief: createPaidMarketBrief({ signer, journal, fromBlock, fetchImpl }),
-        signal: lifetime,
-      });
-      const settlement = await verifyPayment(journal);
-      const result = { settlement, report };
+      const result = await buyReport({ signer, journal, fromBlock, fetchImpl, signal: lifetime, verifyPayment });
       onVerified(result);
       return result;
     })();
@@ -114,6 +118,18 @@ export async function startWalletServer({
     if (request.headers.origin !== origin) return reply(response, 403, { error: 'Invalid origin.' });
 
     try {
+      if (request.url === '/status') {
+        await parseBody(request);
+        const status = await journal.status();
+        if (status.state === 'saved') {
+          if (expected && expected !== status.settlement.payer) {
+            throw new Error('The saved report belongs to a different payer.');
+          }
+          return reply(response, 200, { ...status, calendar: createCoverageCalendar(status.report) });
+        }
+        if (flow?.submitted && status.state === 'empty') return reply(response, 200, { state: 'pending' });
+        return reply(response, 200, status);
+      }
       if (request.url === '/prepare') {
         return reply(response, 200, await prepare(request));
       }
@@ -130,10 +146,19 @@ export async function startWalletServer({
         const input = signatureInput.safeParse(await parseBody(request));
         if (!input.success) throw new Error('The wallet returned an invalid signature.');
         if (flow?.nonce !== input.data.nonce || flow.submitted) throw new Error('There is no matching offer to sign.');
-        flow.submitted = true;
-        flow.approval.resolve(input.data.signature);
-        const result = await flow.complete;
-        return reply(response, 200, { ...result, calendar: createCoverageCalendar(result.report) });
+        const pending = flow;
+        pending.submitted = true;
+        pending.approval.resolve(input.data.signature);
+        try {
+          const result = await pending.complete;
+          return reply(response, 200, { ...result, calendar: createCoverageCalendar(result.report) });
+        } catch (error) {
+          if (error instanceof ExpiredAuthorizationError && flow === pending && (await journal.status()).state === 'empty') {
+            flow = undefined;
+            return reply(response, 409, { code: 'SIGNATURE_EXPIRED', error: error.message });
+          }
+          throw error;
+        }
       }
       return reply(response, 404, { error: 'Route not found.' });
     } catch (error) {

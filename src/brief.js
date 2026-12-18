@@ -44,6 +44,45 @@ export const watchlistInput = z.object({
     .describe('Lowest calendar importance to include. Defaults to 2.'),
 }).strict();
 
+// Keep the archive limited to the public result, even if the API adds fields.
+const timestamp = z.iso.datetime({ offset: true });
+const eventDetails = z.object({
+  ...event.pick({ title: true, category: true, importance: true }).shape,
+  dateET: event.shape.date,
+  timeET: event.shape.time,
+});
+const timedEvents = z.array(eventDetails.extend({ atUtc: timestamp })).max(200);
+export const reportSchema = z.object({
+  source: marketData.shape.source,
+  asOf: timestamp,
+  checkedAt: timestamp,
+  freshness: z.enum(['recent', 'stale', 'source-clock-ahead']),
+  windowEndsAt: timestamp,
+  calendarTimeZone: z.literal(eventZone),
+  timeline: z.object({ next6Hours: timedEvents, hours6To24: timedEvents, hours24To48: timedEvents }),
+  eventsWithoutReliableTime: z.array(eventDetails).max(200),
+  coverage: z.object({
+    status: z.enum(['ready', 'refresh']),
+    minimumImportance: event.shape.importance,
+    leadMinutes: z.number().int().nonnegative(),
+    followUpMinutes: z.number().int().nonnegative(),
+    windows: z.array(z.object({
+      startsAt: timestamp,
+      endsAt: timestamp,
+      events: z.array(event.pick({ title: true, importance: true }).extend({ atUtc: timestamp })).min(1).max(200),
+    })).max(200),
+  }),
+  watchlist: z.array(z.object({
+    symbol: z.enum(symbols),
+    priceUsd: z.number().nonnegative().nullable(),
+    change24hPct: z.number().nullable(),
+    change7dPct: z.number().nullable(),
+    change30dPct: z.number().nullable(),
+    priceSource: z.string().max(40).nullable(),
+  })).min(1).max(4),
+  sourceFlags: marketData.shape.data.shape.flags,
+});
+
 function easternOffset(instant) {
   const label = eventClock.formatToParts(instant).find((part) => part.type === 'timeZoneName').value;
   const [, sign, hours, minutes] = /^GMT([+-])(\d\d):(\d\d)$/.exec(label);

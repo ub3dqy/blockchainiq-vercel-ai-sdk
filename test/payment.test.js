@@ -7,8 +7,7 @@ import {
 } from '@x402/core/http';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { simulatedBrief } from '../examples/simulated-brief.js';
-import { runMarketWindow } from '../examples/run-tool.js';
-import { createPaidMarketBrief, getMarketBriefQuote, marketBrief } from '../src/index.js';
+import { createPaidMarketBrief, getMarketBriefQuote, marketBrief, runMarketWindow } from '../src/index.js';
 
 const hash = '0x' + '1'.repeat(64);
 
@@ -109,15 +108,61 @@ test('a signed request goes to the pinned URL once through the SDK tool', async 
     },
   });
 
-  const [report, data] = await Promise.all([
-    runMarketWindow({ readBrief: reader }),
+  const [report, second, data] = await Promise.all([
+    runMarketWindow({ readBrief: reader, input: { symbols: ['BTC', 'ETH'] } }),
+    runMarketWindow({ readBrief: reader, input: { symbols: ['SOL', 'XRP'] } }),
     reader(),
   ]);
+  assert.deepEqual(report.watchlist.map(({ symbol }) => symbol), ['BTC', 'ETH']);
+  assert.deepEqual(second.watchlist.map(({ symbol }) => symbol), ['SOL', 'XRP']);
   assert.equal(report.timeline.next6Hours.length, 2);
   assert.equal(data.proof.transaction, hash);
   assert.equal(signed, 1);
   assert.equal(calls, 2);
   assert.equal(saved[1].transaction, hash);
+});
+
+test('a shared reader releases an expired signature and waits for an explicit new call', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const payer = privateKeyToAccount(generatePrivateKey());
+  const nonces = [];
+  let reservations = 0;
+  let requests = 0;
+  const read = createPaidMarketBrief({
+    signer: {
+      address: payer.address,
+      async signTypedData(data) {
+        nonces.push(data.message.nonce);
+        if (nonces.length === 1) now = Number(data.message.validBefore) * 1000;
+        return payer.signTypedData(data);
+      },
+    },
+    journal: {
+      async reserve() { reservations += 1; },
+      async saveReceipt() {},
+    },
+    async fetchImpl(_url, { headers }) {
+      if (!new Headers(headers).has('Payment-Signature')) return quote(challenge());
+      requests += 1;
+      return Response.json(simulatedBrief, {
+        headers: {
+          'Payment-Response': encodePaymentResponseHeader({
+            success: true, network: marketBrief.network, payer: payer.address, transaction: hash,
+          }),
+        },
+      });
+    },
+  });
+  const first = read();
+  assert.equal(first, read());
+  await assert.rejects(first, /No paid request was sent/);
+  assert.deepEqual([reservations, requests], [0, 0]);
+  const next = read();
+  assert.equal(next, read());
+  assert.equal((await next).proof.transaction, hash);
+  assert.deepEqual([reservations, requests, nonces.length], [1, 1, 2]);
+  assert.notEqual(nonces[0], nonces[1]);
 });
 
 test('an ambiguous network failure leaves one reservation and does not retry', async () => {

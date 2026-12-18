@@ -49,6 +49,18 @@ const settlement = z.object({
 
 const signedAuthorization = z.string().regex(/^0x[0-9a-f]{130}$/i);
 
+const settlementMarginSeconds = 20;
+
+export function authorizationTooLate(validBefore) {
+  return Number(validBefore) <= Math.floor(Date.now() / 1000) + settlementMarginSeconds;
+}
+
+export class ExpiredAuthorizationError extends Error {
+  constructor() {
+    super('The signature ran out of time. No paid request was sent. Sign again for a fresh quote.');
+  }
+}
+
 async function discard(response) {
   await response.body?.cancel().catch(() => {});
 }
@@ -114,8 +126,10 @@ export function createPaidMarketBrief({ signer, journal, fromBlock, fetchImpl = 
     const payload = await client.createPaymentPayload(quote);
     signal?.throwIfAborted();
     const { validBefore, nonce } = payload.payload.authorization;
-    if (Number(validBefore) <= Math.floor(Date.now() / 1000) + 20) {
-      throw new Error('The payment signature expired or has too little time left to settle.');
+    if (authorizationTooLate(validBefore)) {
+      // Nothing was reserved or sent. Only this branch can release the shared attempt.
+      attempt = undefined;
+      throw new ExpiredAuthorizationError();
     }
 
     const headers = { 'Payment-Signature': encodePaymentSignatureHeader(payload) };

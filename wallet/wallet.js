@@ -9,6 +9,9 @@ const wallets = [];
 let wallet;
 let selected;
 let connecting = false;
+let canConnect = false;
+
+class ExpiredSignatureError extends Error {}
 
 const utc = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
@@ -35,6 +38,9 @@ async function post(path, data) {
     redirect: 'error',
   });
   const result = await response.json();
+  if (path === '/submit' && response.status === 409 && result.code === 'SIGNATURE_EXPIRED') {
+    throw new ExpiredSignatureError(result.error);
+  }
   if (!response.ok) throw new Error(result.error ?? 'The local wallet request failed.');
   return result;
 }
@@ -43,7 +49,7 @@ function registerWallet(provider, name) {
   if (typeof provider?.request !== 'function' || wallets.includes(provider)) return;
   walletChoice.add(new Option(name, String(wallets.length)));
   wallets.push(provider);
-  if (wallet) return;
+  if (wallet || !canConnect) return;
   walletLabel.hidden = wallets.length < 2;
   connect.disabled = connecting;
   say('');
@@ -60,9 +66,6 @@ function findLegacyWallet() {
 }
 findLegacyWallet();
 window.addEventListener('ethereum#initialized', findLegacyWallet, { once: true });
-if (wallets.length === 0) {
-  say('Open this page in the browser with your Base wallet to buy a brief. You can view the example here.');
-}
 
 function showReport({ report, calendar }, isExample) {
   const stamp = (iso) => utc.format(new Date(iso));
@@ -194,19 +197,66 @@ pay.addEventListener('click', async () => {
     say('Checking the payment on Base…');
     submitted = true;
     const result = await post('/submit', { nonce, signature });
-    const { settlement } = result;
-    showReport(result, false);
-    document.querySelector('#transaction').href = settlement.explorer;
-    document.querySelector('#receipt').hidden = false;
-    say(`Payment verified on Base · ${settlement.amount}`);
-    pay.hidden = true;
-    example.hidden = true;
+    showPayment(result, false);
   } catch (error) {
-    if (nonce && !submitted) await post('/cancel', { nonce }).catch(() => {});
+    if (submitted && error instanceof ExpiredSignatureError) {
+      submitted = false;
+    } else if (nonce && !submitted) {
+      await post('/cancel', { nonce }).catch(() => {});
+    }
     const message = error.message ?? 'The wallet request failed.';
-    say(submitted ? `${message} Run npm run verify to check the recorded payment.` : message);
+    say(submitted ? `${message} Reload to check for a saved report or run npm run verify.` : message);
   } finally {
     example.disabled = false;
     if (!submitted) pay.disabled = false;
   }
 });
+
+function showPayment(result, reopened) {
+  canConnect = false;
+  connect.hidden = true;
+  walletLabel.hidden = true;
+  pay.hidden = true;
+  example.hidden = true;
+  showReport(result, false);
+  document.querySelector('#transaction').href = result.settlement.explorer;
+  document.querySelector('#receipt').hidden = false;
+  const { amount } = result.settlement;
+  if (reopened) {
+    document.querySelector('#report-title').textContent = 'Saved market handoff';
+    const when = result.report.checkedAt.slice(0, 16).replace('T', ' ');
+    say(`Saved on ${when} UTC · ${amount} verified on Base · Prices and dates are from the original brief.`);
+  } else if (!result.saved) {
+    say('Payment verified on Base. Could not save the report. Copy it from the terminal before closing.');
+  } else {
+    say(`Payment verified on Base · ${amount} · Report saved. Run npm run wallet to reopen it.`);
+  }
+}
+
+async function openCheckout() {
+  try {
+    const result = await post('/status', {});
+    if (result.state === 'saved') {
+      showPayment(result, true);
+      return;
+    }
+    example.disabled = false;
+    if (result.state !== 'empty') {
+      connect.hidden = true;
+      const note = result.state === 'pending'
+        ? 'The report is waiting for payment verification.'
+        : 'A payment attempt was recorded. No report is available yet.';
+      say(`${note} Run npm run verify, then reload this page.`);
+      return;
+    }
+    canConnect = true;
+    walletLabel.hidden = wallets.length < 2;
+    connect.disabled = wallets.length === 0;
+    if (!wallets.length) say('Open this page with a Base wallet to buy a brief. You can view the example here.');
+  } catch {
+    connect.hidden = true;
+    say('Could not read the local payment records. Run npm run report for details.');
+  }
+}
+
+void openCheckout();

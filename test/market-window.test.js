@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runMarketWindow } from '../examples/run-tool.js';
 import { simulatedBrief } from '../examples/simulated-brief.js';
-import { createMarketWindowTool } from '../src/index.js';
+import { createMarketWindowTool, runMarketWindow } from '../src/index.js';
 
 const start = Date.parse(simulatedBrief.data.asOf);
 
@@ -41,6 +40,7 @@ test('requested assets are explicit and source data quality stays visible', asyn
   brief.data.coins = [{ symbol: 'eth', price: 0, change24h: 0 }];
   const tool = createMarketWindowTool({ readBrief: async () => ({ brief }), now: () => start + 11 * 60_000 });
   const report = await tool.execute({ symbols: ['ETH', 'SOL', 'ETH'], minimumImportance: 3 });
+  assert.deepEqual(tool.outputSchema.parse(report), report);
   assert.equal(report.freshness, 'stale');
   assert.equal(report.coverage.status, 'refresh');
   assert.deepEqual(report.coverage.windows, []);
@@ -114,6 +114,13 @@ test('a source clock ahead of the reader leaves the schedule empty', async () =>
   assert.equal(report.freshness, 'source-clock-ahead');
   assert.equal(report.coverage.status, 'refresh');
   assert.deepEqual(report.coverage.windows, []);
+});
+
+test('a cancelled tool call never reaches the reader', async () => {
+  await assert.rejects(runMarketWindow({
+    readBrief: async () => assert.fail('cancelled call reached payment'),
+    signal: AbortSignal.abort(new Error('Cancelled')),
+  }), /Cancelled/);
 });
 
 test('injected tool parameters fail before purchasing data', async () => {

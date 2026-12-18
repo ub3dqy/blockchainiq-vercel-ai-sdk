@@ -118,10 +118,15 @@ export async function verifyMarketBriefPayment({ transaction, payer, nonce }, cl
   if (matchingTransfers !== 1 || matchingAuthorizations !== 1) {
     throw new Error('Base did not confirm exactly one transfer and the expected payment nonce.');
   }
+  return paymentDetails({ transaction: hash, payer: from });
+}
+
+export function paymentDetails({ transaction, payer }) {
+  const hash = transactionHash.parse(transaction);
   return {
     transaction: hash,
     network: marketBrief.network,
-    payer: from,
+    payer: evmAddress.parse(payer),
     payTo: marketBrief.payTo,
     amount: marketBrief.price,
     explorer: `https://basescan.org/tx/${hash}`,
